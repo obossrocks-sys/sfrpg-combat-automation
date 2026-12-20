@@ -370,7 +370,8 @@ await check("shield weapon: hit gives a shield, it soaks the next hit, Undo puts
     await settle();
     assert.equal(ally.flags[MOD].shields[0].left, 3);
     assert.equal(ally.system.attributes.hp.value, 30);
-    assert.match(plain(publicContent(gmCard().flags[MOD].workflow)), /shield 3/);
+    assert.match(plain(publicContent(gmCard().flags[MOD].workflow)), /Shield 3/);
+    assert.doesNotMatch(plain(publicContent(gmCard().flags[MOD].workflow)), /shield 3 Shield 3/i);
     const hitMsg = base({
         kind: "attack",
         attacker: { actorUuid: enemy.uuid, name: "Caster", img: "c.png", sceneId: "s" },
