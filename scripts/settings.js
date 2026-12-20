@@ -72,6 +72,16 @@ export function registerSettings() {
         hint: "When a creature is marked dead (an NPC killed at 0 HP, or anyone given the Dead condition), delete its combatant and show the large dead icon on its token. Unconscious and dying creatures stay. Undo on the GM card puts the combatant back.",
         scope: "world", config: true, type: Boolean, default: true
     });
+    reg("pileDrag", {
+        name: "Drag loot from bodies",
+        hint: "Dragging an item from an Item Piles body onto a character sheet takes it the way the loot window's Take button does (on the GM's client), so it leaves the body. Without this, sfrpg copies it and the body keeps it.",
+        scope: "world", config: true, type: Boolean, default: true
+    });
+    reg("forceFields", {
+        name: "Force fields and shield weapons",
+        hint: "Using a force field armor upgrade turns it on or off: temporary HP by its color, fast healing and 1 charge at the end of each of the wearer's turns, off when the charges run out, fortification against crits. A shield weapon's hit gives the target a shield that absorbs damage until the start of the shooter's next turn.",
+        scope: "world", config: true, type: Boolean, default: true
+    });
     reg("gmCover", {
         scope: "world", config: false, type: String, default: "none",
         onChange: () => game.modules.get(MODULE_ID)?.api?.bar?.render?.()

@@ -8,6 +8,7 @@ import {
     feetIn, areaSpec, stripDCs, isAbilityDamagePart, isHealingPart, partName, mindImmune
 } from "../scripts/logic.js";
 import { duplicateGoods, norm, matchWeapon, isIntegrated, pickAmmo, packOfSize, defaultSpareLoads, parseGoodsAmmo, spareFits } from "../scripts/npc-ammo-logic.js";
+import { fieldColor, fieldStats, shieldFormula, fieldTick, absorb } from "../scripts/forcefield.js";
 import { parseEffectText, linkedConditions, effectsFromItem, spellDurationField, parseCrit, critSaveDC, immuneTo, roundsIn, isDue, durationLabel, allowsNewSave } from "../scripts/effects.js";
 
 let passed = 0;
@@ -248,5 +249,28 @@ test("spare battery fits", () => assert.equal(spareFits({ ammunitionType: "charg
 test("spare battery too big", () => assert.equal(spareFits({ ammunitionType: "charge", useCapacity: true, current: 40, capacityMax: 40 }, { ammunitionType: "charge", current: 0, capacityMax: 20 }), false));
 test("spent battery isn't a spare", () => assert.equal(spareFits({ ammunitionType: "charge", useCapacity: true, current: 0, capacityMax: 20 }, { ammunitionType: "charge", current: 0, capacityMax: 20 }), false));
 test("rounds of another type", () => assert.equal(spareFits({ ammunitionType: "roundL", useCapacity: false, current: 25 }, { ammunitionType: "roundS", current: 0, capacityMax: 9 }), false));
+
+// v0.5.1: force fields (CRB 205) and shield weapons (Armory 54)
+test("force field color from name", () => assert.equal(fieldColor("Force field, black"), "black"));
+test("force field color, other spelling", () => assert.equal(fieldColor("Prismatic force field"), null));
+test("force field upgrade names only", () => assert.equal(fieldColor("Force field, gray"), "gray"));
+test("not a force field", () => assert.equal(fieldColor("Jump jets"), null));
+test("black field stats", () => assert.deepEqual(fieldStats("Force field, black"), { color: "black", temp: 10, fastHealing: 3, fortification: 0 }));
+test("green field fortifies 20%", () => assert.equal(fieldStats("Force field, green").fortification, 20));
+test("sentry shield 1d4", () => assert.equal(shieldFormula("Shield projector, sentry"), "1d4"));
+test("warden shield 4d12", () => assert.equal(shieldFormula("Shield projector, warden"), "4d12"));
+test("shield property, own formula, data slip -1 dropped", () => assert.equal(shieldFormula("Odd shield gun", true, "1d6 -1"), "1d6"));
+test("ordinary weapon is no shield", () => assert.equal(shieldFormula("Laser pistol, azimuth"), null));
+const black = fieldStats("Force field, black");
+test("tick heals by fast healing", () => assert.deepEqual(fieldTick({ temp: 4, stats: black, charges: 5, down: false }), { charges: 4, temp: 7, down: false, active: true, healed: 3, note: "" }));
+test("tick heals only to the maximum", () => assert.equal(fieldTick({ temp: 9, stats: black, charges: 5, down: false }).temp, 10));
+test("tick leaves extra temp HP alone", () => assert.equal(fieldTick({ temp: 14, stats: black, charges: 5, down: false }).temp, 14));
+test("down field comes back up", () => { const r = fieldTick({ temp: 0, stats: black, charges: 2, down: true }); assert.equal(r.temp, 3); assert.equal(r.note, "back up"); });
+test("no charges: off", () => assert.equal(fieldTick({ temp: 6, stats: black, charges: 0, down: false }).active, false));
+test("last charge pays one more round", () => { const r = fieldTick({ temp: 6, stats: black, charges: 1, down: false }); assert.equal(r.active, true); assert.equal(r.charges, 0); });
+test("shield absorbs part", () => assert.deepEqual(absorb(7, [{ id: "a", left: 3 }]), { amount: 4, absorbed: 3, shields: [] }));
+test("shield absorbs all", () => assert.deepEqual(absorb(2, [{ id: "a", left: 3 }]), { amount: 0, absorbed: 2, shields: [{ id: "a", left: 1 }] }));
+test("two shields in order", () => assert.deepEqual(absorb(5, [{ id: "a", left: 2 }, { id: "b", left: 4 }]), { amount: 0, absorbed: 5, shields: [{ id: "b", left: 1 }] }));
+test("no shields", () => assert.deepEqual(absorb(5, []), { amount: 5, absorbed: 0, shields: [] }));
 
 console.log(`${passed} passed${process.exitCode ? ", some failed" : ""}`);

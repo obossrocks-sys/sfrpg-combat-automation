@@ -9,7 +9,8 @@ const MOD = "sfrpg-combat-automation";
 const settings = {
     enabled: true, autoRollDamage: true, autoApply: true, zeroHpConditions: true, hideSystemHitTag: true,
     hidePublicOnGM: true, clearTargets: true, rangePenalties: true, automateSaves: true, areaAttacks: true,
-    templateTargets: true, playerSaves: "player", saveTimeout: 5, spellResistance: true, damageOnly: true, hideDCs: true
+    templateTargets: true, playerSaves: "player", saveTimeout: 5, spellResistance: true, damageOnly: true, hideDCs: true,
+    forceFields: true
 };
 
 // Dice: a queue of forced d20 results, else 10.
@@ -85,7 +86,9 @@ class ActorMock {
         this.conditions = new Set();
         this.statuses = new Set();
         this.isOwner = true;
+        this.flags = {};
     }
+    async unsetFlag(mod, key) { if (this.flags[mod]) delete this.flags[mod][key]; }
     isImmuneToDamageType(t) { return this.immune.includes(t); }
     isVulnerableToDamageType() { return false; }
     getDamageMitigationForDamageType(t) {
@@ -349,6 +352,42 @@ await check("improved evasion lost in heavy armor", async () => {
     await settle();
     assert.equal(pc.system.attributes.hp.value, 20);
     assert.match(plain(gmCard().content), /Improved Evasion doesn't apply \(Heavy plate\)/);
+});
+
+await check("shield weapon: hit gives a shield, it soaks the next hit, Undo puts it back", async () => {
+    const ally = new ActorMock({ name: "Ally", hp: 30, player: true });
+    const enemy = docs.get("Actor.Caster");
+    const shot = base({
+        kind: "attack",
+        item: { uuid: "Item.sp", name: "Shield projector, sentry", img: "s.png", hasDamage: true },
+        attack: { total: 18, nat: 13, formula: "1d20+5", acKey: "eac" },
+        shield: "1d4",
+        targets: [{ tokenUuid: token(ally).uuid, actorUuid: ally.uuid, name: "Ally", img: "x", result: "hit", notes: [], acKey: "eac", baseAc: 14, rollTotal: 18, effTotal: 18, effAc: 14, nat: 13 }],
+        damage: { normal: [], crit: [] }
+    });
+    forced.push(3); // the shield rolls 3
+    await processAttack(shot);
+    await settle();
+    assert.equal(ally.flags[MOD].shields[0].left, 3);
+    assert.equal(ally.system.attributes.hp.value, 30);
+    assert.match(plain(publicContent(gmCard().flags[MOD].workflow)), /shield 3/);
+    const hitMsg = base({
+        kind: "attack",
+        attacker: { actorUuid: enemy.uuid, name: "Caster", img: "c.png", sceneId: "s" },
+        item: { uuid: "Item.g", name: "Laser pistol", img: "g.png", hasDamage: true },
+        attack: { total: 20, nat: 15, formula: "1d20+5", acKey: "eac" },
+        targets: [{ tokenUuid: token(ally).uuid, actorUuid: ally.uuid, name: "Ally", img: "x", result: "hit", notes: [], acKey: "eac", baseAc: 14, rollTotal: 20, effTotal: 20, effAc: 14, nat: 15 }],
+        damage: { normal: [{ total: 8, formula: "2d4", types: ["fire"], operator: "and" }], crit: [] }
+    });
+    await processAttack(hitMsg);
+    await settle();
+    assert.equal(ally.system.attributes.hp.value, 25); // 8 - 3 absorbed
+    assert.equal(ally.flags[MOD].shields, undefined);
+    assert.match(plain(gmCard().content), /shield absorbed 3/);
+    await gmAction(gmCard(), "undo");
+    await settle();
+    assert.equal(ally.system.attributes.hp.value, 30);
+    assert.equal(ally.flags[MOD].shields[0].left, 3);
 });
 
 console.log(`${passed} passed${process.exitCode ? ", some failed" : ""}`);

@@ -13,6 +13,8 @@ import { wrapPlaceAbilityTemplate, onPreCreateTemplate, onCreateTemplate, onPreC
 import { bar } from "./options-bar.js";
 import * as rules from "./rules.js";
 import * as logic from "./logic.js";
+import * as forceField from "./forcefield.js";
+import { onDropActorSheetData } from "./loot.js";
 
 const hookIds = [];
 function on(name, fn) {
@@ -56,8 +58,13 @@ function start() {
     on("updateCombat", (combat, changed) => {
         if ("turn" in changed || "round" in changed) bar.onTurnChange();
         onCombatTurn(combat, changed).catch(err => console.error(`${MODULE_ID} |`, err));
+        forceField.onCombatTurn(combat, changed).catch(err => console.error(`${MODULE_ID} |`, err));
     });
-    on("deleteCombat", (combat) => { onCombatEnd(combat).catch(err => console.error(`${MODULE_ID} |`, err)); });
+    on("deleteCombat", (combat) => {
+        onCombatEnd(combat).catch(err => console.error(`${MODULE_ID} |`, err));
+        forceField.onCombatEnd(combat).catch(err => console.error(`${MODULE_ID} |`, err));
+    });
+    on("dropActorSheetData", onDropActorSheetData);
     on("updateWorldTime", onWorldTime);
     on("createToken", (doc) => { npcAmmo.onCreateToken(doc).catch(err => console.error(`${MODULE_ID} |`, err)); });
     on("createItem", (item, options, userId) => { npcAmmo.onCreateItem(item, options, userId).catch(err => console.error(`${MODULE_ID} |`, err)); });
@@ -72,7 +79,7 @@ function start() {
     bar.render();
     applyGmView();
 
-    const api = { bar, rules, logic, effects, explodeArea, npcAmmo, teardown, version: game.modules.get(MODULE_ID)?.version };
+    const api = { bar, rules, logic, effects, explodeArea, npcAmmo, forceField, teardown, version: game.modules.get(MODULE_ID)?.version };
     globalThis.SFRPGCombatAutomation = api;
     const mod = game.modules.get(MODULE_ID);
     if (mod) mod.api = api;

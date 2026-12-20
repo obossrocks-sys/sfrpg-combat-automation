@@ -69,7 +69,8 @@ function publicRow(t, wf) {
     if (t.save?.rider && !undone) extra += `<span class="sca-status">${esc(SAVE_LABEL[wf.rider?.type] ?? "")}: ${t.save.saved ? "saved" : "failed"}</span>`;
     if (t.riderPending) extra += `<span class="sca-status">Save: rolling…</span>`;
     let dmg = "";
-    if (ap && !undone) dmg = `<span class="sca-dmg">${ap.dealt} damage</span>`;
+    if (ap?.shieldGiven && !undone) dmg = `<span class="sca-dmg">shield ${ap.shieldAmount}</span>`;
+    else if (ap && !undone) dmg = `<span class="sca-dmg">${ap.dealt} damage</span>`;
     else if (!undone && isSaveKind(wf) && !wf.save?.noEffect && !wf.saveOnly && t.result !== RESULT.PENDING && (t.factor ?? 0) === 0) dmg = `<span class="sca-dmg">no damage</span>`;
     const status = ap?.status && !undone ? `<span class="sca-status">${esc(ap.status)}</span>` : "";
     return `<li class="sca-row sca-${resultClass(t.result)}">

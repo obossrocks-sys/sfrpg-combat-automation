@@ -17,6 +17,7 @@ import { resolveTarget, naturalD20, pickAcKey, saveRangeWarning, hasFarShot } fr
 import { executeAsGM, gmConnected } from "./socket.js";
 import { bar } from "./options-bar.js";
 import { SAVE_LABEL, saveEffect, rangePenaltyFor, stripDCs, isAbilityDamagePart, isHealingPart, partName } from "./logic.js";
+import { toggleField, isShieldWeapon, shieldFormula } from "./forcefield.js";
 import { itemSaveDC, itemSaveType, isMindAffecting } from "./saves.js";
 import { areaOf, explodeArea, freshTemplate, consumeTemplate, placeTemplate, tokensInTemplate, distanceToPoint, nearestToPoint, sortByDistance, scatter } from "./areas.js";
 
@@ -361,8 +362,15 @@ async function attackFlowLayer1(ctx) {
     const results = targets.map(t => resolveTarget({ item, roll, attackerToken, targetToken: t, cover }));
     if (getSetting("clearTargets")) clearTargets();
 
-    const needNormal = results.some(r => r.result === RESULT.HIT);
-    const needCrit = results.some(r => r.result === RESULT.CRIT);
+    const shield = getSetting("forceFields") && isShieldWeapon(item)
+        ? shieldFormula(item.name, !!item.system?.properties?.shield?.value, item.system?.damage?.parts?.[0]?.formula)
+        : null;
+    if (shield) {
+        // Armory 54: you can't shield yourself.
+        for (const r of results) if (r.actorUuid && r.actorUuid === actor.uuid) { r.result = RESULT.MISS; (r.notes ??= []).push("can't shield yourself"); }
+    }
+    const needNormal = !shield && results.some(r => r.result === RESULT.HIT);
+    const needCrit = !shield && results.some(r => r.result === RESULT.CRIT);
     const damage = { normal: [], crit: [] };
     let mode = null;
     if (item.hasDamage && getSetting("autoRollDamage") && (needNormal || needCrit)) {
@@ -392,7 +400,8 @@ async function attackFlowLayer1(ctx) {
         cover, coverFromGm: !!ctx.coverFromGm, options: optionsUsed, nonlethal,
         properties: damageProperties(item),
         targets: results,
-        damage, mode, rider
+        damage, mode, rider: shield ? null : rider,
+        shield
     });
 }
 
@@ -577,6 +586,11 @@ function saveOnlyFlow(item) {
 export function wrapItemRoll(original) {
     return async function (...args) {
         const item = this;
+        try {
+            if (await toggleField(item)) return null;
+        } catch (err) {
+            console.warn(`${MODULE_ID} |`, err);
+        }
         let run = false;
         try {
             run = saveOnlyFlow(item);

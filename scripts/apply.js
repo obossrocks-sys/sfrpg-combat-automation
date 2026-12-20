@@ -10,6 +10,7 @@ import { rollDamageSections } from "./workflow.js";
 import { saveSucceeds, damageFactor, scaled } from "./logic.js";
 import { rollSaveFor, evasionOf, spellResistanceOf, rollSpellResistance, immuneToMind } from "./saves.js";
 import { applyItemEffects, applyCritEffects, undoEffects, removeEffects, pickSecondary } from "./conditions.js";
+import { shieldsOf, setShields, absorb, giveShield, removeShield, afterDamage, fortify } from "./forcefield.js";
 
 const PC_TYPES = ["character"];
 const NPC_TYPES = ["npc", "npc2"];
@@ -220,8 +221,21 @@ export async function applyToTarget(wf, t, key, factor = 1) {
     const before = pools(actor);
     const math = [];
     let incoming = 0;
+    // Shield weapons' force fields soak damage first (Armory 54).
+    let shields = getSetting("forceFields") ? shieldsOf(actor) : [];
+    const shieldsBefore = foundry.utils.deepClone(shields);
+    let absorbedTotal = 0;
     for (const sec of sections) {
-        const amount = scaled(sec.total, factor);
+        let amount = scaled(sec.total, factor);
+        if (shields.length && amount > 0) {
+            const a = absorb(amount, shields);
+            if (a.absorbed) {
+                math.push(`shield absorbed ${a.absorbed}`);
+                absorbedTotal += a.absorbed;
+                amount = a.amount;
+                shields = a.shields;
+            }
+        }
         const shareNote = factor === 1 ? "" : ` → ${SHARE[factor] ?? `x${factor}`} ${amount}`;
         if (amount <= 0) {
             math.push(`${sec.total}${key === "crit" ? " (crit)" : ""}${shareNote}`);
@@ -234,9 +248,14 @@ export async function applyToTarget(wf, t, key, factor = 1) {
         math.push(`${sec.total}${key === "crit" ? " (crit)" : ""}${shareNote} ${types.join(" & ") || "untyped"}: ${e.lines.join("; ")}`);
         await actor.applyDamage(dmg);
     }
+    if (absorbedTotal) await setShields(actor, shields);
     const after = pools(actor);
+    const ffNote = getSetting("forceFields") ? await afterDamage(actor, before, after) : null;
+    if (ffNote) math.push(ffNote);
     const applied = {
         key, factor,
+        absorbed: absorbedTotal,
+        shieldsBefore: absorbedTotal ? shieldsBefore : null,
         lostTemp: before.temp - after.temp,
         tempmaxBefore: before.tempmax,
         lostSp: before.sp - after.sp,
@@ -263,6 +282,12 @@ export async function undoTarget(t) {
     const ap = t.applied;
     if (!ap) return;
     const { tokenDoc, actor } = await targetActor(t);
+    if (actor && ap.shieldGiven) {
+        await removeShield(actor, ap.shieldGiven);
+        t.applied = null;
+        return;
+    }
+    if (actor && ap.shieldsBefore) await setShields(actor, ap.shieldsBefore);
     if (actor) {
         const now = pools(actor);
         const update = {};
@@ -450,14 +475,56 @@ async function applyHits(wf) {
             t.stopped = true;
             continue;
         }
+        if (wf.shield) {
+            await shieldTarget(wf, t);
+            continue;
+        }
         if (shareOf(t) > 0) await applyToTarget(wf, t, keyOf(t), shareOf(t));
         if (wf.kind === KIND.LINE && t.applied && t.applied.dealt === 0) stopped = true;
+    }
+}
+
+/** A shield weapon's hit: the target gets a shield instead of damage. */
+async function shieldTarget(wf, t) {
+    const { actor } = await targetActor(t);
+    if (!actor) {
+        t.note = "target is gone";
+        return;
+    }
+    const rec = await giveShield(actor, { formula: wf.shield, sourceActorUuid: wf.attacker?.actorUuid, sourceName: wf.attacker?.name });
+    t.applied = {
+        key: "normal", factor: 1, shieldGiven: rec.id, shieldAmount: rec.amount,
+        lostTemp: 0, lostSp: 0, lostHp: 0, dealt: 0, before: pools(actor), after: pools(actor),
+        math: [`shield ${wf.shield} = ${rec.amount}, until the start of ${wf.attacker?.name ?? "the shooter"}'s next turn`],
+        conditions: [], defeated: false, status: `Shield ${rec.amount}`
+    };
+}
+
+/** Force field fortification (green and up): a critical hit may become a normal one. */
+async function fortifyCrits(wf) {
+    if (!getSetting("forceFields") || wf.shield) return;
+    let negated = false;
+    for (const t of wf.targets) {
+        if (t.result !== RESULT.CRIT) continue;
+        const { actor } = await targetActor(t);
+        const f = actor ? await fortify(actor) : null;
+        if (!f) continue;
+        (t.notes ??= []).push(`fortification ${f.pct}%: d100 ${f.d100}${f.negated ? ", crit negated" : ""}`);
+        if (f.negated) {
+            t.result = RESULT.HIT;
+            negated = true;
+        }
+    }
+    // A negated crit takes normal damage: reuse the crit roll halved if no normal roll was made.
+    if (negated && !wf.damage?.normal?.length && wf.damage?.crit?.length) {
+        wf.damage.normal = wf.damage.crit.map(s => ({ ...s, total: Math.floor(s.total / 2) }));
     }
 }
 
 /** Entry point on the GM's client for attacks (socketlib target). */
 export async function processAttack(wf) {
     await spendGmCover(wf);
+    await fortifyCrits(wf);
     const auto = getSetting("autoApply");
     for (const t of wf.targets) {
         t.applied = null;
